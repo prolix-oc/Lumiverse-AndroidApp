@@ -69,7 +69,7 @@ const audioBundle = await nativeAudioSmokeBundle()
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: request => {
   const path = new URL(request.url).pathname
   if (path === '/audio-probe.js') return new Response(audioBundle, { headers: { 'content-type': 'text/javascript' } })
-  if (path === '/message-received.mp3') return new Response(audioSmokeFixture(), { headers: { 'content-type': 'audio/wav' } })
+  if (path === '/message-received.mp3' || path === '/silence.mp3') return new Response(audioSmokeFixture(), { headers: { 'content-type': 'audio/wav' } })
   if (path === '/audio-check') return new Response(null, { status: 204 })
   return new Response(
   '<!doctype html><title>Hosted Lumiverse test</title><h1>Hosted connection works</h1>',
@@ -91,7 +91,9 @@ try {
   assert.equal(await evaluate("window.__TAURI_INTERNALS__.invoke('mobile_connection',{action:'info',server:null}).then(()=>false,()=>true)"), true, 'Hosted content must not receive connection-management IPC')
   await evaluate("const script = document.createElement('script'); script.src='/audio-probe.js'; document.head.append(script); true")
   await wait('!!window.__lumiverseAudioResult')
-  assert.equal(await evaluate('window.__lumiverseAudioResult.passed'), true, JSON.stringify(await evaluate('window.__lumiverseAudioResult')))
+  const audioResult = await evaluate<{ passed: boolean }>('window.__lumiverseAudioResult')
+  assert.equal(audioResult.passed, true, JSON.stringify(audioResult))
+  console.log('[android] Audio probe:', JSON.stringify(audioResult))
   await command('shell', 'am', 'force-stop', app)
   await command('shell', 'am', 'start', '-n', `${app}/.MainActivity`)
   await wait("document.title === 'Hosted Lumiverse test'")

@@ -47,6 +47,7 @@ class RuntimePlugin(private val activity: Activity) : Plugin(activity) {
     private var serviceConnection: ServiceConnection? = null
     private var webView: WebView? = null
     private var downloads: NativeDownloads? = null
+    private var notificationSound: NativeNotificationSound? = null
     private var browserWindows: NativeBrowserWindows? = null
     private var connectionHistory: NativeConnectionHistory? = null
     private var launcherUrl = "http://tauri.localhost/index.html"
@@ -69,6 +70,7 @@ class RuntimePlugin(private val activity: Activity) : Plugin(activity) {
         connectionHistory = NativeConnectionHistory(activity, webView)
         installControls(webView)
         downloads = NativeDownloads(activity, webView)
+        notificationSound = NativeNotificationSound(webView)
         (activity as? MainActivity)?.let {
             it.connectionWebView = webView
             ConnectionSessionService.onClose = { activity.finish() }
@@ -141,6 +143,7 @@ class RuntimePlugin(private val activity: Activity) : Plugin(activity) {
         val target = origin?.let { selected -> NativeNotifications.consumeTap(activity, activity.intent, selected, local)?.let { selected + it } } ?: url
         native?.notificationBridge?.select(url, local)
         native?.deviceMotion?.select(url)
+        notificationSound?.select(url.takeUnless { it.startsWith(launcherUrl) })
         downloads?.select(url)
         browserWindows?.select(url)
         entryHistoryIndex = view.copyBackForwardList().currentIndex + 1
@@ -186,6 +189,7 @@ class RuntimePlugin(private val activity: Activity) : Plugin(activity) {
                 // Preserve pending notification taps until backendReady selects it.
                 val view = webView ?: return@runOnUiThread
                 browserWindows?.select(null)
+                notificationSound?.select(null)
                 (activity as? MainActivity)?.deviceMotion?.select(null)
                 entryHistoryIndex = view.copyBackForwardList().currentIndex + 1
                 view.loadUrl(url)
@@ -400,6 +404,7 @@ class RuntimePlugin(private val activity: Activity) : Plugin(activity) {
         browserWindows?.destroy(); browserWindows = null
         connectionHistory?.destroy(); connectionHistory = null
         downloads?.destroy(); downloads = null
+        notificationSound?.select(null); notificationSound = null
         stopLocal()
         (activity as? MainActivity)?.let {
             it.deviceMotion?.destroy(); it.deviceMotion = null
