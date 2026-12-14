@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabase;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -121,6 +122,23 @@ public final class RuntimeHost {
         return destination;
     }
 
+    private static void refreshToolLink(Path link, Path target) throws IOException {
+        if (!Files.isRegularFile(target)) {
+            Files.deleteIfExists(link);
+            return;
+        }
+        // Stage the link beside its destination so a running backend never sees a gap.
+        Path staging = Files.createTempDirectory(link.getParent(), ".link-");
+        Path replacement = staging.resolve(link.getFileName());
+        try {
+            Files.createSymbolicLink(replacement, target);
+            Files.move(replacement, link, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(replacement);
+            Files.deleteIfExists(staging);
+        }
+    }
+
     private void startRuntime() {
         try {
             File debugAddress = new File(getCacheDir(), "lumiverse-runtime-url");
@@ -135,7 +153,8 @@ public final class RuntimeHost {
             File root = unpack(manifest);
             File data = new File(getFilesDir(), "lumiverse/data"); data.mkdirs();
             File temp = new File(getCacheDir(), "tmp"); temp.mkdirs();
-            File executable = new File(getApplicationInfo().nativeLibraryDir, "libbun.so");
+            File nativeDir = new File(getApplicationInfo().nativeLibraryDir);
+            File executable = new File(nativeDir, "libbun.so");
             if (!executable.canExecute()) throw new IOException("Android did not install executable libbun.so");
             // libvips discovers codec plugins under VIPSHOME/lib. These are symlinks to
             // installed APK libraries; native code remains in Android's executable directory.
@@ -147,17 +166,19 @@ public final class RuntimeHost {
                 Files.deleteIfExists(link.toPath());
                 if (target.isFile()) Files.createSymbolicLink(link.toPath(), target.toPath());
             }
-            // Git and its HTTPS helper are installed executable APK libraries.
-            // Only their conventional command-name symlinks live in writable storage.
-            File gitBin = new File(getCacheDir(), "tools-bin"); gitBin.mkdirs();
-            for (String name : new String[] { "git", "git-remote-http", "git-remote-https", "bun", "node" }) {
-                File target = new File(getApplicationInfo().nativeLibraryDir,
-                    name.equals("git") ? "libgit.so" : (name.equals("bun") || name.equals("node")) ? "libbun.so" : "libgitremotehttp.so");
-                File link = new File(gitBin, name);
-                Files.deleteIfExists(link.toPath());
-                if (target.isFile()) Files.createSymbolicLink(link.toPath(), target.toPath());
+            // Android can evict cache files while the backend is running. Keep the command
+            // names in app files and refresh their targets after APK upgrades.
+            Path toolsBin = Files.createDirectories(new File(getFilesDir(), "tools-bin").toPath());
+            for (String[] tool : new String[][] {
+                { "git", "libgit.so" },
+                { "git-remote-http", "libgitremotehttp.so" },
+                { "git-remote-https", "libgitremotehttp.so" },
+                { "bun", "libbun.so" },
+                { "node", "libbun.so" },
+            }) {
+                refreshToolLink(toolsBin.resolve(tool[0]), nativeDir.toPath().resolve(tool[1]));
             }
-            File gitTemplates = new File(getCacheDir(), "git-templates"); gitTemplates.mkdirs();
+            Path gitTemplates = Files.createDirectories(new File(getFilesDir(), "git-templates").toPath());
             byte[] secret = new byte[32]; new SecureRandom().nextBytes(secret);
             ProcessBuilder builder = new ProcessBuilder(executable.getAbsolutePath(), "--no-env-file", "--smol",
                 new File(root, "android/runtime.ts").getAbsolutePath());
@@ -186,15 +207,15 @@ public final class RuntimeHost {
             env.put("XDG_CACHE_HOME", getCacheDir().getAbsolutePath());
             env.put("BUN_RUNTIME_TRANSPILER_CACHE_PATH", new File(getCacheDir(), "transpiler").getAbsolutePath());
             env.put("TMPDIR", temp.getAbsolutePath());
-            env.put("GIT_EXEC_PATH", gitBin.getAbsolutePath());
-            env.put("GIT_TEMPLATE_DIR", gitTemplates.getAbsolutePath());
+            env.put("GIT_EXEC_PATH", toolsBin.toString());
+            env.put("GIT_TEMPLATE_DIR", gitTemplates.toString());
             env.put("GIT_CONFIG_NOSYSTEM", "1");
             env.put("GIT_CONFIG_GLOBAL", new File(data, "gitconfig").getAbsolutePath());
             env.put("GIT_SSL_CAINFO", new File(root, "android/git-ca-bundle.pem").getAbsolutePath());
             env.put("GIT_TERMINAL_PROMPT", "0");
             env.put("GIT_PAGER", "cat");
             env.put("NODE_ENV", "production");
-            env.put("PATH", gitBin.getAbsolutePath() + ":" + getApplicationInfo().nativeLibraryDir + ":/system/bin");
+            env.put("PATH", toolsBin + ":" + nativeDir + ":/system/bin");
             synchronized (this) {
                 if (destroyed) return;
                 runtime = builder.start();

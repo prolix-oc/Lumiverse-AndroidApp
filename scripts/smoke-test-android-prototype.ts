@@ -258,6 +258,10 @@ if (args.includes("--attempt-backend")) {
         }
         if (args.includes("--restore-backup")) backendAttempt.backupRestore = await checkAndroidBackupRestore(evaluate);
         if (args.includes("--background-restore")) backendAttempt.backgroundRestore = await checkAndroidBackgroundRestore(evaluate, command, testPassword);
+        if (args.includes("--install-extension")) {
+          // Simulate eviction of Git's old cache paths without restarting the backend.
+          await command("shell", "run-as", app, "rm", "-rf", "cache/tools-bin", "cache/git-templates");
+        }
         for (const [index, arg] of args.entries()) {
           if (arg !== "--install-extension") continue;
           const url = args[index + 1];
