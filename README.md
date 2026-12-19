@@ -84,7 +84,7 @@ require the Android 17 `ACCESS_LOCAL_NETWORK` runtime permission.
 
 ## Setup and build
 
-Use Bun 1.4.5, Node.js, Rust/rustup, Android Studio's JDK, Android SDK platform 36
+Use Bun 1.5.0, Node.js, Rust/rustup, Android Studio's JDK, Android SDK platform 36
 or newer, build tools, and NDK r28c. Native LanceDB builds use Rust 1.97.0.
 Configure `ANDROID_HOME`, `JAVA_HOME`, and `ANDROID_NDK_HOME`/`NDK_HOME` when they
 are installed outside the build scripts' defaults.
