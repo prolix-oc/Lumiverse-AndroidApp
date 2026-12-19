@@ -71,7 +71,7 @@ try {
 } finally { rmSync(staging, { recursive: true, force: true }); }
 await run([join(tools, "apksigner"), "verify", "--verbose", apk]);
 await run([join(tools, "zipalign"), "-c", "-P", "16", "4", apk]);
-const manifest = { ...JSON.parse(Buffer.from(entries["assets/prototype.json"]!).toString()), host: "tauri", tauriVersion: "2.11.5" };
+const manifest = { ...JSON.parse(Buffer.from(entries["assets/prototype.json"]!).toString()), host: "tauri", tauriVersion: "2.13.1" };
 writeFileSync(apk + ".json", JSON.stringify(manifest, null, 2) + "\n");
 writeFileSync(apk + ".sha256", `${nativeSha256(readFileSync(apk))}  lumiverse-tauri-arm64.apk\n`);
 console.log(`[android] Built Tauri APK: ${apk} (${(Bun.file(apk).size / 1024 ** 2).toFixed(1)} MiB)`);

@@ -145,7 +145,7 @@ verifyStatus(first);
 let tauri: object | undefined;
 if (args.includes("--require-tauri")) {
   tauri = await evaluate("window.__TAURI_INTERNALS__.invoke('mobile_host_info')");
-  assert.deepEqual(tauri, { host: "tauri", version: "2.11.5", platform: "android" });
+  assert.deepEqual(tauri, { host: "tauri", version: "2.13.1", platform: "android" });
   assert.equal(await evaluate("window.__LUMIVERSE_MOBILE__ === true && document.documentElement.getAttribute('data-tauri-mobile') === 'android' && !document.documentElement.hasAttribute('data-tauri-desktop')"), true);
   // Only the read-only host-info command is permitted on the remote loopback page.
   assert.equal(await evaluate("window.__TAURI_INTERNALS__.invoke('plugin:fs|read_file',{path:'/data/local/tmp'}).then(()=>false,()=>true)"), true);
