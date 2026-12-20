@@ -156,6 +156,13 @@ process.dlopen(module, join(directory, '${library}'));
     cpSync(join(backendRoot(), "frontend/dist"), join(app, "frontend/dist"), { recursive: true });
     copyFileSync(join(backendRoot(), "frontend/package.json"), join(app, "frontend/package.json"));
     cpSync(join(backendRoot(), "user-docs/docs"), join(app, "user-docs/docs"), { recursive: true });
+    const koreanDocs = join(backendRoot(), "user-docs/docs-ko");
+
+if (existsSync(koreanDocs)) {
+  cpSync(koreanDocs, join(app, "user-docs/docs-ko"), {
+    recursive: true,
+  });
+}
     const { files } = collectBundleFiles(app);
     // ssh2 ships this Windows Pageant helper even when optional dependencies are omitted.
     delete files["node_modules/ssh2/util/pagent.exe"];
