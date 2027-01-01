@@ -7,6 +7,7 @@ import { DatabaseExecutor } from "../src/db/execution";
 import { initDatabase, closeDatabase } from "../src/db/connection";
 import { runMigrations } from "../src/db/migrate";
 import { hasConfiguredOwner } from "../src/runtime/bundle-setup";
+import { configureSharpNativeOverride } from "../src/sharp-preflight";
 import { configureAndroidOwner } from "./setup";
 import { importActivityFromMessage, importCancellation } from "./import-protocol";
 import { androidListener } from "./hosting";
@@ -31,6 +32,10 @@ let configured = hasConfiguredOwner(data);
 let executor: DatabaseExecutor | undefined;
 let stopping = false;
 let backendIpcToken = "";
+
+const sharpBinding = configureSharpNativeOverride()
+  .then(() => import("sharp"))
+  .then(({ default: sharp }) => ({ sharp }), (error: unknown) => ({ error }));
 
 function log(text: string) {
   logs.push(text.slice(0, 4000));
@@ -78,7 +83,9 @@ async function diagnostics() {
     } finally { await executor.close(); executor = undefined; }
   });
   await check("Sharp image processing", async () => {
-    const { default: sharp } = await import("sharp");
+    const binding = await sharpBinding;
+    if ("error" in binding) throw binding.error;
+    const { sharp } = binding;
     const formats = ["png", "jpeg", "webp", "avif", "gif", "tiff", "jxl"] as const;
     for (const format of formats) {
       const encoded = await sharp({ create: { width: 16, height: 16, channels: 4, background: "#8866cc" } })
@@ -129,6 +136,8 @@ async function launchBackend(input: Record<string, unknown>) {
       await configureAndroidOwner(data!, port, input);
       configured = true;
     }
+    // Finish loading Sharp before the backend's preflight refreshes its loader.
+    await sharpBinding;
   } catch (error) { backendState = "stopped"; throw error; }
   const readyToken = randomBytes(32).toString("hex");
   backendIpcToken = readyToken;

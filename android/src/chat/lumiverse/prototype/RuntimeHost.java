@@ -5,16 +5,14 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.database.sqlite.SQLiteDatabase;
+import android.util.Log;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /** Shared launcher for the Java diagnostic host and the Tauri mobile plugin. */
 public final class RuntimeHost {
@@ -85,41 +83,28 @@ public final class RuntimeHost {
         return result.toString();
     }
 
-    private File unpack(JSONObject manifest) throws Exception {
-        String hash = manifest.getString("payloadSha256");
-        if (!hash.matches("[a-f0-9]{64}")) throw new IOException("Invalid payload identifier");
-        File runtimes = new File(getFilesDir(), "runtimes");
-        File destination = new File(runtimes, hash);
-        File complete = new File(destination, ".complete");
-        if (complete.isFile()) return destination;
-        runtimes.mkdirs();
-        // Each process gets its own staging directory. Existing data is never replaced.
-        File staging = Files.createTempDirectory(runtimes.toPath(), ".extract-").toFile();
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (InputStream raw = getAssets().open("payload.zip");
-             java.security.DigestInputStream checked = new java.security.DigestInputStream(raw, digest);
-             ZipInputStream zip = new ZipInputStream(checked)) {
-            ZipEntry entry;
-            byte[] buffer = new byte[65536];
-            String prefix = staging.getCanonicalPath() + File.separator;
-            while ((entry = zip.getNextEntry()) != null) {
-                File file = new File(staging, entry.getName());
-                if (!file.getCanonicalPath().startsWith(prefix)) throw new IOException("Unsafe archive path");
-                if (entry.isDirectory()) { file.mkdirs(); continue; }
-                file.getParentFile().mkdirs();
-                try (OutputStream out = new FileOutputStream(file)) {
-                    int count;
-                    while ((count = zip.read(buffer)) != -1) out.write(buffer, 0, count);
-                }
-            }
-            // ZipInputStream stops at the central directory; hash the remaining bytes too.
-            while (checked.read(buffer) != -1) { }
+    private static String payloadHash(AssetManager assets) throws Exception {
+        try (InputStream input = assets.open("prototype.json")) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            return new JSONObject(bytes.toString("UTF-8")).getString("payloadSha256");
         }
-        if (!hex(digest.digest()).equals(hash)) throw new IOException("Packaged payload checksum failed");
-        new File(staging, ".complete").createNewFile();
-        if (destination.exists()) throw new IOException("Incomplete runtime directory; reinstall the prototype");
-        Files.move(staging.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE);
-        return destination;
+    }
+
+    public static void pruneOldPayloads(Context context) {
+        Context app = context.getApplicationContext();
+        File runtimes = new File(app.getFilesDir(), "runtimes");
+        if (!runtimes.exists()) return;
+        // Reclaim space even when this launch connects to an external server.
+        new Thread(() -> {
+            try {
+                RuntimePayload.prune(runtimes.toPath(), payloadHash(app.getAssets()));
+            } catch (Exception error) {
+                Log.w("LumiverseRuntime", "Could not clean up previous runtime payloads", error);
+            }
+        }, "lumiverse-runtime-cleanup").start();
     }
 
     private static void refreshToolLink(Path link, Path target) throws IOException {
@@ -143,14 +128,9 @@ public final class RuntimeHost {
         try {
             File debugAddress = new File(getCacheDir(), "lumiverse-runtime-url");
             Files.deleteIfExists(debugAddress.toPath());
-            JSONObject manifest;
-            try (InputStream input = getAssets().open("prototype.json")) {
-                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                byte[] buffer = new byte[4096]; int count;
-                while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
-                manifest = new JSONObject(bytes.toString("UTF-8"));
-            }
-            File root = unpack(manifest);
+            String payloadHash = payloadHash(getAssets());
+            Path runtimes = new File(getFilesDir(), "runtimes").toPath();
+            File root = RuntimePayload.install(runtimes, payloadHash, () -> getAssets().open("payload.zip")).toFile();
             File data = new File(getFilesDir(), "lumiverse/data"); data.mkdirs();
             File temp = new File(getCacheDir(), "tmp"); temp.mkdirs();
             File nativeDir = new File(getApplicationInfo().nativeLibraryDir);
@@ -195,7 +175,7 @@ public final class RuntimeHost {
             env.put("LUMIVERSE_FFMPEG_PATH", new File(getApplicationInfo().nativeLibraryDir, "libffmpeg.so").getAbsolutePath());
             env.put("LUMIVERSE_FFPROBE_PATH", new File(getApplicationInfo().nativeLibraryDir, "libffprobe.so").getAbsolutePath());
             env.put("LUMIVERSE_ANDROID_TOKEN", hex(secret));
-            env.put("LUMIVERSE_BUNDLE_ID", manifest.getString("payloadSha256"));
+            env.put("LUMIVERSE_BUNDLE_ID", payloadHash);
             env.put("LUMIVERSE_BUN_METHOD", "direct");
             env.put("LUMIVERSE_BUN_PATH", executable.getAbsolutePath());
             env.put("LUMIVERSE_BUN_EXECUTABLE", executable.getAbsolutePath());

@@ -119,6 +119,7 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    RuntimeHost.pruneOldPayloads(applicationContext)
     val content = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()

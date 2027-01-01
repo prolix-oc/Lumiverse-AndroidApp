@@ -17,6 +17,8 @@ export function collectBundleFiles(root: string): { files: Record<string, Uint8A
       if (stat.isDirectory()) visit(path, next);
       else if (stat.isFile()) {
         const name = relative(root, path).split(sep).join("/");
+        // Omit dependency declarations and source maps from the embedded runtime.
+        if (name.startsWith("node_modules/") && /(?:\.[cm]?js\.map|\.d\.[cm]?ts(?:\.map)?)$/.test(name)) continue;
         // Bun 1.4.2 archives file-backed Blob entries as empty files. Materialize
         // bytes before creating the archive; native binaries must survive exactly.
         files[name] = readFileSync(path);

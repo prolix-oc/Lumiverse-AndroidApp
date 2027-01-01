@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectBundleFiles } from "./collect-payload-files";
@@ -29,4 +29,18 @@ test("Android payload rejects links to files outside its staging directory", () 
     rmSync(directory, { recursive: true, force: true });
     rmSync(external, { recursive: true, force: true });
   }
+});
+
+test("Android payload omits dependency declarations and source maps", () => {
+  const directory = mkdtempSync(join(tmpdir(), "android-payload-"));
+  try {
+    const dependency = join(directory, "node_modules", "fixture");
+    mkdirSync(dependency, { recursive: true });
+    for (const file of ["index.js", "package.json", "LICENSE", "index.d.ts", "index.d.mts",
+      "index.d.cts", "index.d.ts.map", "index.js.map", "index.cjs.map", "index.mjs.map"]) {
+      writeFileSync(join(dependency, file), file);
+    }
+    const { files } = collectBundleFiles(directory);
+    expect(Object.keys(files)).toEqual(["LICENSE", "index.js", "package.json"].map(file => `node_modules/fixture/${file}`));
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
